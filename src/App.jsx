@@ -15,15 +15,17 @@ import { onAuthStateChanged } from "firebase/auth";
 function App() {
   const [movieList, setMovieList] = useState([]);
   const [isAuth, setIsAuth] = useState(false);
+  const [loadingAuth, setLoadingAuth] = useState(true);
 
-  //New Movie States
+  // New Movie States
   const [newMovieTitle, setNewMovieTitle] = useState("");
-  const [newReleaseDate, setNewReleaseDate] = useState();
+  const [newReleaseDate, setNewReleaseDate] = useState("");
   const [isNewMovieOscar, setIsNewMovieOscar] = useState(false);
 
-  const [updateTitle, setUpdateTitle] = useState("");
+  const [updateTitles, setUpdateTitles] = useState({});
 
   const movieCollectionRef = collection(db, "movies");
+
   const getMovieList = async () => {
     try {
       const data = await getDocs(movieCollectionRef);
@@ -31,7 +33,6 @@ function App() {
         ...doc.data(),
         id: doc.id,
       }));
-      console.log(filteredData);
       setMovieList(filteredData);
     } catch (err) {
       console.error(err);
@@ -45,15 +46,26 @@ function App() {
   };
 
   const updateMovieTitle = async (id) => {
+    const newTitle = updateTitles[id];
+    if (!newTitle) return;
+
     const movieDoc = doc(db, "movies", id);
-    await updateDoc(movieDoc, { title: updateTitle });
+    await updateDoc(movieDoc, { title: newTitle });
     await getMovieList();
-    setUpdateTitle("");
+
+    setUpdateTitles((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
   };
 
+  // 🔥 AUTH LISTENER WITH LOADING
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setIsAuth(!!user);
+      setLoadingAuth(false); // auth check completed
+
       if (user) {
         getMovieList();
       }
@@ -70,13 +82,24 @@ function App() {
         receiveAnOscar: isNewMovieOscar,
         userId: auth?.currentUser?.uid,
       });
+
       getMovieList();
       setNewMovieTitle("");
       setNewReleaseDate("");
+      setIsNewMovieOscar(false);
     } catch (err) {
       console.error(err);
     }
   };
+
+  // 🔵 Show Loading Screen While Checking Auth
+  if (loadingAuth) {
+    return (
+      <div className="loading-screen">
+        <h2>Checking Authentication...</h2>
+      </div>
+    );
+  }
 
   return (
     <div className="app">
@@ -92,26 +115,33 @@ function App() {
               value={newMovieTitle}
               onChange={(e) => setNewMovieTitle(e.target.value)}
             />
+
             <input
               placeholder="Release Date..."
               type="number"
-              onChange={(e) => setNewReleaseDate(Number(e.target.value))}
+              value={newReleaseDate}
+              onChange={(e) => setNewReleaseDate(e.target.value)}
             />
+
             <input
               type="checkbox"
               checked={isNewMovieOscar}
               onChange={(e) => setIsNewMovieOscar(e.target.checked)}
             />
             <label>Received an Oscar</label>
+
             <button onClick={onsubmitMovie}> Submit Movie </button>
           </div>
+
           <div className="movie-list">
             {movieList.map((movie) => (
               <div key={movie.id} className="movie-card">
                 <h1 style={{ color: movie.receiveAnOscar ? "green" : "red" }}>
                   {movie.title}
                 </h1>
+
                 <p className="movie-date">Date: {movie.releaseDate}</p>
+
                 <div className="movie-actions">
                   <button className="btn" onClick={() => deleteMovie(movie.id)}>
                     Delete
@@ -119,9 +149,16 @@ function App() {
 
                   <input
                     className="input small"
-                    placeholder="new title.."
-                    onChange={(e) => setUpdateTitle(e.target.value)}
+                    placeholder="new title..."
+                    value={updateTitles[movie.id] || ""}
+                    onChange={(e) =>
+                      setUpdateTitles((prev) => ({
+                        ...prev,
+                        [movie.id]: e.target.value,
+                      }))
+                    }
                   />
+
                   <button
                     className="btn"
                     onClick={() => updateMovieTitle(movie.id)}
